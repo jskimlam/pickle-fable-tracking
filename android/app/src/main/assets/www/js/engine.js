@@ -197,7 +197,7 @@
     // ⑤ 도선예보 (목적 항만이 지원 대상일 때만)
     function doPilot() {
       var port = E.destPort(v);
-      if (!port || port.pilot !== 'yspilot') return Promise.resolve();
+      if (!port || port.pilot !== 'yspilot') { v.pilotRows = []; return Promise.resolve(); } // 여수·광양행이 아니면 이전에 저장된 도선 일정을 지운다
       step('여수 도선예보', 'run');
       var dates = [0, 1, 2].map(function (k) { return U.kstYmd(Date.now(), k); }); // 오늘·내일·모레
       return B.scrape({ url: P.YSPILOT_URL, script: P.yspilotScript(dates), timeoutMs: 25000 }).then(function (res) {
@@ -382,6 +382,7 @@
   /* ================= 계산 ================= */
 
   // 목적 항만: 사용자가 고른 값 우선, 없으면 AIS 목적지 문구에서 추정
+  E.PILOT_MAX_NM = 500;   // 3일 예보에 닿을 수 있는 최대 거리 (약 7노트 × 72시간). 이보다 멀면 도선 일정은 다른 항차로 본다
   E.destPort = function (v) {
     return (v.destPortId && R.portById(v.destPortId)) || R.matchPort(v.voyage && v.voyage.destText) || null;
   };
@@ -539,9 +540,11 @@
       : vw.sog < 0.5 ? 'stopped' : vw.sog < 6 ? 'slow' : 'underway';
 
     // 도선예보: 아직 끝나지 않은 접안(B) 일정 중 가장 이른 것
-    var rows = (v.pilotRows || []).filter(function (r) { return r.ts && r.ts > now - 3 * 36e5 && r.spec !== '완료'; });
+    // 목적지가 여수·광양이 아니거나, 예보표(오늘~모레 3일)에 닿기엔 너무 먼 배(PILOT_MAX_NM 초과)면 도선 일정을 쓰지 않는다
+    var pilotOk = !!(vw.dest && vw.dest.pilot === 'yspilot') && !(vw.remainNm != null && vw.remainNm > E.PILOT_MAX_NM);
+    var rows = !pilotOk ? [] : (v.pilotRows || []).filter(function (r) { return r.ts && r.ts > now - 3 * 36e5 && r.spec !== '완료'; });
     vw.pilotNext = rows.filter(function (r) { return r.kind === 'B'; })[0] || rows[0] || null;
-    vw.pilotRows = v.pilotRows || [];
+    vw.pilotRows = pilotOk ? (v.pilotRows || []) : [];
 
     // AIS 에 선박이 입력한 ETA (UTC 로 간주한 값)
     vw.etaAis = (v.voyage && v.voyage.etaKind !== 'ATA' && v.voyage.etaTs) ? v.voyage.etaTs : null;
