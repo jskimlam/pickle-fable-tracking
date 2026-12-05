@@ -33,16 +33,16 @@
 
 앱(안드로이드)은 화면 뒤에 **보이지 않는 웹뷰**를 하나 열어, 실제 브라우저처럼 사이트를 연다.
 페이지가 뜨면 "추출 스크립트"를 그 페이지 안에서 실행해 화면의 값을 읽고, 앱 화면으로 돌려준다.
-API·API 키·상시 수신은 없다. 사람이 버튼을 누를 때만, 선박 한 척씩 차례로 조회한다.
+상시 수신은 없다. 사람이 버튼을 누를 때만, 선박 한 척씩 차례로 조회한다. API 키는 Wingo 공개 API 용 하나뿐이며 사용자가 직접 넣는다(기기 안에만 저장, 백업 제외).
 
 선박 한 척 갱신 순서 (`js/engine.js` → `refreshVessel`):
 
-1. **Wingo 검색** — MMSI를 모르는 선박만. `https://wingo-marine.com/api/v1/seo/search?q=선명` (사이트 검색창이 쓰는 공개 주소)
-2. **Wingo 선박 페이지** — `https://wingo-marine.com/ship/아무글자-{MMSI}`
-   페이지 안 `<script id="vessel-map-data" type="application/json">` 에서 정밀 좌표·선수방향·24시간 항적을,
-   화면 글자에서 속력·침로·목적지·"Last report" 수신 시각·흘수를 읽는다. **로그인 불필요.**
+1. **선박 검색** — MMSI를 모르는 선박만. Shiptrail → Wingo 공개 검색(`/api/v1/seo/search?q=`) → VesselFinder 순.
+2. **Shiptrail** — 무료. 위치·속력·침로·목적지·ETA·직전 항(출항 시각)·24시간 항적. 연안 수신 범위만.
+   **Wingo 공개 API** — 설정에 키가 있을 때만. `GET /api/public/v1/vessels/{MMSI}` (1크레딧), 항적은 5크레딧이라 필요할 때만.
+   두 소스의 위치를 모두 모아 **수신 시각이 가장 최신인 값**을 현재 위치로 쓴다.
 3. **VesselFinder 상세** — `https://www.vesselfinder.com/vessels/details/{IMO}`
-   Wingo에 없는 **직전 항만·출항 시각(ATD)·AIS 입력 ETA**를 보충한다. (좌표는 1도 단위라 위치로는 안 쓴다)
+   위 소스에 없는 **직전 항만·출항 시각(ATD)·AIS 입력 ETA**를 보충한다. (좌표는 1도 단위라 위치로는 안 쓴다)
 4. **여수항도선사회 도선예보** — 목적지가 여수·광양일 때만. 오늘~모레 표에서 선명·호출부호로 행을 찾는다.
 5. (설정에 등록된) 사용자 지정 소스
 
@@ -72,7 +72,7 @@ API·API 키·상시 수신은 없다. 사람이 버튼을 누를 때만, 선박
 ```
 android/                                   안드로이드 셸 (패키지: com.jskimlam.picklefable)
   app/src/main/java/.../MainActivity.java  앱 화면 + 숨은 웹뷰 직접 조회 (FstNative.scrape)
-  app/src/main/java/.../BrowserActivity.java  앱 안 브라우저 (원문 보기·로그인)
+  app/src/main/java/.../BrowserActivity.java  앱 안 브라우저 (원문 보기)
   app/src/main/assets/www/
     index.html            ★ 피클 화면 (이 저장소에서 고친다)
     js/pickle-ui.js       ★ 화면 ↔ 엔진 연결, 유리나 말풍선 문장 (이 저장소에서 고친다)

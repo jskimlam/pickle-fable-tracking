@@ -16,6 +16,38 @@
       title: '', url: 'https://wingo-marine.com/api/v1/seo/search?q=SAMBU&limit=10',
       text: '{"items":[{"mmsi":525008065,"name":"SAMBU","imo":9508732,"category":"tanker","flag":"ID","url":"/ship/sambu-525008065","lastSeen":"2026-11-11T02:37:58.639Z"},{"mmsi":441312000,"name":"PACIFIC SAMBU","imo":9268306,"category":"tanker","flag":"KR","url":"/ship/pacific-sambu-441312000","lastSeen":"2026-11-11T11:04:54.341Z"},{"mmsi":440213000,"name":"SUNRISE SAMBU","imo":9288007,"category":"tanker","flag":"KR","url":"/ship/sunrise-sambu-440213000","lastSeen":"2026-11-11T11:00:21.016Z"}]}'
     } },
+    // ---- 2026-12-05 구조(Shiptrail + Wingo API) 예시 응답 ----
+    // Shiptrail: 2026-12-05 실제 응답의 구조를 따른 요약 (SUNRISE SAMBU 는 연안 수신이 끊긴 오래된 기록, GOLDEN HANA 는 최신)
+    { match: 'shiptrail.io/agents?fst=ship-440213000', data: { title: 'Shiptrail for agents: live ships and ports over MCP', url: 'https://shiptrail.io/agents',
+      ship: { mmsi: 440213000, name: 'SUNRISE SAMBU', imo: 9288007, callSign: 'DSNR6', type: 'Tanker', kind: 'tanker', flag: 'South Korea',
+        lengthM: 92, beamM: 14, draughtM: 6.5, onMap: false, lastHeard: '2026-11-19T04:56:00.000Z',
+        position: { lat: 34.6603, lon: 129.2098, at: '2026-11-19T05:03:00.000Z' },
+        voyage: { destination: 'KR USN', boundFor: { locode: 'KRUSN', name: 'Ulsan', country: 'South Korea' }, eta: '2026-11-18T06:00:00.000Z', etaPassed: true } },
+      track: { points: [] } } },
+    { match: 'shiptrail.io/agents?fst=ship-441428000', data: { title: 'Shiptrail for agents: live ships and ports over MCP', url: 'https://shiptrail.io/agents',
+      ship: { mmsi: 441428000, name: 'GOLDEN HANA', imo: 9473664, callSign: 'DSPR5', type: 'Tanker', kind: 'tanker', flag: 'South Korea', aisClass: 'A',
+        lengthM: 89, beamM: 15, draughtM: 4.5, onMap: true, lastHeard: '2026-12-05T10:18:52.000Z',
+        position: { lat: 22.537483, lon: 120.302277, at: '2026-12-05T10:18:52.000Z', speedKn: 2.2, courseDeg: 138.7, headingDeg: 129, status: 'Under way under engine power' },
+        voyage: { destination: 'OPEN SEA', eta: '2026-12-05T15:00:00.000Z', from: { locode: 'TWKHH', name: 'Kaohsiung', country: 'Taiwan' }, departed: '2026-12-05T07:12:39.000Z' } },
+      track: { points: [
+        ['2026-12-05T07:30:00.000Z', 22.5925, 120.2830, 6.1, 200], ['2026-12-05T08:10:00.000Z', 22.5460, 120.2540, 8.9, 225],
+        ['2026-12-05T08:50:00.000Z', 22.5100, 120.2610, 7.4, 150], ['2026-12-05T09:30:00.000Z', 22.5230, 120.2850, 5.2, 120],
+        ['2026-12-05T10:00:00.000Z', 22.5380, 120.2990, 3.4, 148], ['2026-12-05T10:18:52.000Z', 22.537483, 120.302277, 2.2, 138.7]] } } },
+    { match: 'shiptrail.io/agents?fst=find-', data: { title: 'Shiptrail for agents: live ships and ports over MCP', url: 'https://shiptrail.io/agents',
+      found: { query: 'GOLDEN', ships: [
+        { mmsi: 441428000, name: 'GOLDEN HANA', imo: 9473664, type: 'Tanker', kind: 'tanker', flag: 'South Korea', onMap: true, lastHeard: '2026-12-05T10:14:31.000Z' },
+        { mmsi: 440250000, name: 'GOLDEN SKY HANA', type: 'Tanker', kind: 'tanker', flag: 'South Korea', onMap: false, lastHeard: '2026-12-03T22:55:00.000Z', nearMatch: true },
+        { mmsi: 211000001, name: 'GOLDEN HOPE', type: 'Sailing vessel', kind: 'sail', flag: 'Germany', onMap: true, lastHeard: '2026-12-05T10:00:00.000Z' }] } } },
+    // Wingo API: 가상 샘플 값 (구조는 OpenAPI 규격). 항적 주소가 상세 주소를 포함하므로 항적을 먼저 둔다
+    { match: 'wingo-marine.com/api/public/v1/vessels/440213000/track', data: { status: 200, data: [
+      { lat: 31.20, lon: 122.40, sog: 11.0, cog: 80, ts: '2026-12-05T04:00:00.000Z' }, { lat: 31.40, lon: 122.90, sog: 11.1, cog: 79, ts: '2026-12-05T06:00:00.000Z' },
+      { lat: 31.70, lon: 123.50, sog: 11.2, cog: 76, ts: '2026-12-05T08:00:00.000Z' }, { lat: 31.95, lon: 124.00, sog: 11.2, cog: 75, ts: '2026-12-05T09:47:54.000Z' }] } },
+    { match: 'wingo-marine.com/api/public/v1/vessels/440213000', data: { status: 200, data: {
+      mmsi: 440213000, imo: 9288007, name: 'SUNRISE SAMBU', callsign: 'DSNR6', shipType: 80, category: 'tanker', lat: 31.95, lon: 124.0, sog: 11.2, cog: 75,
+      heading: 74, navStatus: 0, destination: 'KR GWY', eta: '2026-12-08T03:00:00.000Z', positionTs: '2026-12-05T09:47:54.000Z', positionAccuracyM: 30,
+      unverified: false, dimA: 70, dimB: 22, dimC: 7, dimD: 7, draught: 4.2, formerNames: [], formerMmsis: [] } } },
+    { match: 'wingo-marine.com/api/public/v1/vessels/999999999', data: { status: 402, data: { message: 'Payment required' } } },
+    { match: 'wingo-marine.com/api/public/v1/vessels/888888888', data: { status: 401, data: { message: 'Invalid API key' } } },
     { match: 'wingo-marine.com/ship/v-440213000', data: { // 2026-11-16 로그인 세션으로 받은 실제 응답 (개편 후 형식)
       title: 'SUNRISE SAMBU — IMO 9288007, MMSI 440213000 | Wingo Marine', url: 'https://wingo-marine.com/ship/sunrise-sambu-440213000',
       map: "{\"kind\": \"vessel\", \"gated\": true, \"center\": [38, 123]}",

@@ -7,11 +7,14 @@
  *      - 스크립트는 결과를 window.__FST_OUT (문자열) 에 넣으면 된다
  *   3) 가져온 글자를 여기의 parse* 함수가 숫자·시각으로 해석한다
  * 사이트 화면이 바뀌면 이 파일의 해당 소스 부분만 고치면 된다.
- * 검증 현황 (2026-11-11 실제 페이지 기준)
- *   - Wingo Marine 공개 선박 페이지·검색 : 검증됨 (주 소스. 로그인 불필요, 정밀 좌표·24시간 항적)
- *   - VesselFinder 선박 상세·검색       : 검증됨 (보조 소스. 직전 항만·출항 시각·AIS ETA 용, 좌표는 1도 단위)
- *   - 여수항도선사회 도선예보           : 검증됨
- *   - 사용자 지정 소스                  : 범용 규칙. 실제 화면 확인 후 보정 필요
+ * 검증 현황
+ *   - Wingo 공개 API (사용자 키)          : 2026-12-05 응답 규격(OpenAPI) 기준으로 작성. 키를 넣은 실제 응답은 첫 사용 때 확인 필요
+ *   - Shiptrail (MCP, 무료·키 없음)       : 2026-12-05 실제 응답으로 검증 (위치·항적·직전 출항항·검색). 연안 수신이라 수신권 밖은 오래된 값
+ *   - Wingo 공개 검색(/api/v1/seo/search) : 2026-12-05 동작 확인 (선명 검색용, 마지막 수신 시각 포함)
+ *   - Wingo 공개 선박 페이지               : 2026-12-05 부터 좌표가 가려져 위치 소스로는 쓰지 않음 (해석 함수는 보존)
+ *   - VesselFinder 선박 상세·검색         : 검증됨 (보조 소스. 직전 항만·출항 시각·AIS ETA 용, 좌표는 1도 단위)
+ *   - 여수항도선사회 도선예보             : 검증됨
+ *   - 사용자 지정 소스                    : 범용 규칙. 실제 화면 확인 후 보정 필요
  * ===================================================================== */
 (function (root) {
   'use strict';
@@ -89,7 +92,165 @@
       '})();';
   };
 
-  /* ================= Wingo Marine (주 소스, 로그인 불필요) ================= */
+  /* ================= Wingo 공개 API (최신 위치 소스, 사용자 키) ================= */
+  // 2026-12-05 Wingo 는 정밀 좌표를 지도 화면(요금제 회원)에서 거두고, 키로 쓰는 공개 API 로만 준다.
+  //   주소    : https://wingo-marine.com/api/public/v1   헤더 X-API-Key   (CORS 허용 → 앱 화면에서 바로 호출)
+  //   선박 상세 GET /vessels/{MMSI 또는 IMO}          1크레딧 : 위치·속력·침로·목적지·ETA·흘수·제원
+  //   항적       GET /vessels/{id}/track?hours=24     5크레딧 : [{lat,lon,sog,cog,ts}] (표본, 최대 168시간)
+  //   무료 가입 크레딧 200 은 한 번뿐(월 갱신 없음). 크레딧이 없으면 402, 잘못된 키는 401, 너무 잦으면 429. 성공 응답만 크레딧을 쓴다.
+  // 아래 필드명은 Wingo 의 OpenAPI(openapi.json) 응답 규격 그대로다.
+
+  P.WINGO_API = 'https://wingo-marine.com/api/public/v1';
+  P.WINGO_COST = { detail: 1, track: 5 };               // 크레딧 (Wingo 가 공개한 값, 바뀔 수 있음)
+
+  function nnum(x) { return typeof x === 'number' && isFinite(x) ? x : null; }        // 숫자만 통과 (null·문자열은 null)
+  function isoTs(s) { var t = s ? Date.parse(s) : NaN; return isFinite(t) ? t : null; } // ISO 시각 → 타임스탬프
+
+  P.wingoApiDetailUrl = function (id) {
+    return id ? P.WINGO_API + '/vessels/' + encodeURIComponent(id) : null;
+  };
+  P.wingoApiTrackUrl = function (id, hours) {
+    return id ? P.WINGO_API + '/vessels/' + encodeURIComponent(id) + '/track?hours=' + (hours || 24) : null;
+  };
+
+  // 선박 상세 응답 해석. 위치가 없으면 {ok:false, error:'nopos'}
+  P.parseWingoApiVessel = function (o, now) {
+    now = now || Date.now();
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return { ok: false, error: 'badjson' };
+    var lat = nnum(o.lat), lon = nnum(o.lon);
+    if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return { ok: false, error: 'nopos' };
+    var out = { ok: true, lat: lat, lon: lon };
+    out.name = typeof o.name === 'string' ? o.name.trim() : '';
+    out.imo = o.imo ? String(o.imo) : '';
+    out.mmsi = o.mmsi ? String(o.mmsi) : '';
+    out.callsign = typeof o.callsign === 'string' ? o.callsign.trim() : '';
+    out.category = typeof o.category === 'string' ? o.category : '';
+    out.sog = nnum(o.sog);
+    out.cog = nnum(o.cog) != null && o.cog <= 360 ? o.cog : null;   // 360 초과(511 등)는 '없음' 표시값
+    out.heading = nnum(o.heading) != null && o.heading <= 360 ? o.heading : null;
+    out.navStatus = nnum(o.navStatus);
+    out.destText = typeof o.destination === 'string' ? o.destination.replace(/\s+/g, ' ').trim() : '';
+    out.etaTs = isoTs(o.eta);
+    out.draught = nnum(o.draught) ? o.draught : null;               // 0 은 '없음'
+    var ts = isoTs(o.positionTs);
+    out.posTs = ts != null ? Math.min(ts, now) : null;              // 기기 시계가 틀려도 미래 시각은 쓰지 않는다
+    out.accuracyM = nnum(o.positionAccuracyM);
+    out.unverified = !!o.unverified;
+    var a = nnum(o.dimA), b = nnum(o.dimB), c = nnum(o.dimC), d = nnum(o.dimD);
+    out.loa = a != null && b != null && a + b > 0 ? a + b : null;
+    out.beam = c != null && d != null && c + d > 0 ? c + d : null;
+    return out;
+  };
+
+  // 항적 응답 해석 → [{t, lat, lon, sog, cog}] 오래된 것부터
+  P.parseWingoApiTrack = function (arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.map(function (q) {
+      return q && { t: isoTs(q.ts), lat: nnum(q.lat), lon: nnum(q.lon), sog: nnum(q.sog), cog: nnum(q.cog) };
+    }).filter(function (q) {
+      return q && q.t != null && q.lat != null && q.lon != null && Math.abs(q.lat) <= 90 && Math.abs(q.lon) <= 180;
+    }).sort(function (x, y) { return x.t - y.t; });
+  };
+
+  /* ================= Shiptrail (무료·키 없음, 연안 수신) ================= */
+  // https://shiptrail.io 는 AIS 를 연안 수신국으로만 받는다. 수신권 밖 선박은 마지막 수신이 오래된 채로 남는다.
+  // 공개 MCP 엔드포인트(POST /mcp, JSON-RPC)를 사이트 안에서(같은 출처) 호출한다. 이 서버는 CORS 를 열지 않아 화면에서 직접은 못 부른다.
+  //   get_ship {mmsi}  → 위치·속력·침로·목적지·ETA·직전 출항항과 출항 시각·기항 이력(흘수)
+  //   get_track {mmsi} → 최근 24시간 항적 [시각, 위도, 경도, 속력, 침로]
+  //   search_ships {query} → 선명·MMSI·IMO 검색
+
+  P.SHIPTRAIL = 'https://shiptrail.io';
+
+  // 가벼운 안내 페이지를 열어 두고 그 안에서 호출한다 (?fst= 는 데모 모드가 응답을 찾는 표식일 뿐 사이트는 무시한다)
+  P.shiptrailPageUrl = function (tag) {
+    return P.SHIPTRAIL + '/agents?fst=' + encodeURIComponent(tag);
+  };
+
+  // job: {kind:'ship', mmsi} | {kind:'find', query}
+  P.shiptrailScript = function (job) {
+    return '(function(){' +
+      'if(window.__FST_RUN)return;window.__FST_RUN=1;' +
+      'var job=' + JSON.stringify(job) + ';' +
+      'var meta={"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fst","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}};' +
+      'function call(name,args){' +
+      ' return fetch("/mcp",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream",' +
+      '"MCP-Protocol-Version":"2026-07-28","Mcp-Method":"tools/call","Mcp-Name":name},' +
+      'body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:name,arguments:args,_meta:meta}})})' +
+      ' .then(function(r){return r.json();})' +
+      ' .then(function(j){return j&&j.result&&j.result.structuredContent?j.result.structuredContent:null;});' +
+      '}' +
+      'function out(o){o.title=document.title;o.url=location.href;window.__FST_OUT=JSON.stringify(o);}' +
+      'var p=job.kind==="ship"' +
+      ' ?Promise.all([call("get_ship",{mmsi:job.mmsi}),call("get_track",{mmsi:job.mmsi})]).then(function(a){out({ship:a[0],track:a[1]});})' +
+      ' :call("search_ships",{query:job.query}).then(function(a){out({found:a});});' +
+      'p.catch(function(e){out({error:"fetch",message:String(e)});});' +
+      '})();';
+  };
+
+  // get_ship + get_track 응답 해석
+  P.parseShiptrailShip = function (dump, now) {
+    now = now || Date.now();
+    if (!dump) return { ok: false, error: 'badjson' };
+    if (P.isChallenge(dump.title, '')) return { ok: false, error: 'challenge' };
+    if (dump.error) return { ok: false, error: 'fetch' };
+    var s = dump.ship;
+    if (!s || !s.mmsi) return { ok: false, error: 'notfound' };
+    var p = s.position || null;
+    if (!p || nnum(p.lat) == null || nnum(p.lon) == null) return { ok: false, error: 'nopos' };
+    var vy = s.voyage || {};
+    var out = { ok: true, lat: p.lat, lon: p.lon };
+    out.name = typeof s.name === 'string' ? s.name.trim() : '';
+    out.imo = s.imo ? String(s.imo) : '';
+    out.mmsi = String(s.mmsi);
+    out.callsign = typeof s.callSign === 'string' ? s.callSign : '';
+    out.type = typeof s.type === 'string' ? s.type : '';
+    out.flag = typeof s.flag === 'string' ? s.flag : '';
+    out.loa = nnum(s.lengthM);
+    out.beam = nnum(s.beamM);
+    out.draught = nnum(s.draughtM);
+    out.onMap = !!s.onMap;
+    var at = isoTs(p.at), heard = isoTs(s.lastHeard);
+    var ts = at != null ? at : heard;
+    out.posTs = ts != null ? Math.min(ts, now) : null;
+    out.sog = nnum(p.speedKn);
+    out.cog = nnum(p.courseDeg) != null && p.courseDeg <= 360 ? p.courseDeg : null;
+    out.heading = nnum(p.headingDeg) != null && p.headingDeg <= 360 ? p.headingDeg : null;
+    out.status = typeof p.status === 'string' ? p.status : '';
+    var bf = vy.boundFor && vy.boundFor.name ? vy.boundFor : null;       // 선박이 입력한 목적지를 항만으로 풀어 낸 값
+    out.destText = bf ? (bf.name + (bf.country ? ', ' + bf.country : '')) : (typeof vy.destination === 'string' ? vy.destination.trim() : '');
+    out.etaTs = isoTs(vy.eta);
+    out.etaPassed = !!vy.etaPassed;
+    var fr = vy.from && vy.from.name ? vy.from : null;                    // 직전 출항항 (입출항을 AIS 로 감지한 값)
+    out.fromText = fr ? (fr.name + (fr.country ? ', ' + fr.country : '')) : '';
+    out.fromTs = fr ? isoTs(vy.departed) : null;
+    var pts = dump.track && Array.isArray(dump.track.points) ? dump.track.points : [];
+    out.track = pts.map(function (q) {
+      return Array.isArray(q) ? { t: isoTs(q[0]), lat: nnum(q[1]), lon: nnum(q[2]), sog: nnum(q[3]), cog: nnum(q[4]) } : null;
+    }).filter(function (q) {
+      return q && q.t != null && q.lat != null && q.lon != null && Math.abs(q.lat) <= 90 && Math.abs(q.lon) <= 180;
+    }).sort(function (x, y) { return x.t - y.t; });
+    return out;
+  };
+
+  // search_ships 응답 해석 → [{name, mmsi, imo, category, flag, lastSeenTs, nearMatch}] (정확히 일치하는 것이 앞)
+  P.parseShiptrailSearch = function (dump) {
+    if (!dump) return { ok: false, error: 'badjson', list: [] };
+    if (P.isChallenge(dump.title, '')) return { ok: false, error: 'challenge', list: [] };
+    if (dump.error) return { ok: false, error: 'fetch', list: [] };
+    var f = dump.found;
+    if (!f || !Array.isArray(f.ships)) return { ok: false, error: 'layout', list: [] };
+    var list = f.ships.map(function (i) {
+      return {
+        name: String(i.name || '').trim(), mmsi: i.mmsi ? String(i.mmsi) : '', imo: i.imo ? String(i.imo) : '',
+        category: i.kind === 'sail' ? 'sailing' : (i.kind || ''), flag: i.flag || '',
+        lastSeenTs: isoTs(i.lastHeard), nearMatch: !!i.nearMatch
+      };
+    }).filter(function (x) { return x.name && x.mmsi; });
+    list = list.filter(function (x) { return !x.nearMatch; }).concat(list.filter(function (x) { return x.nearMatch; }));
+    return { ok: true, list: list };
+  };
+
+  /* ================= Wingo Marine 공개 화면 (구형: 개편 전 소스, 선박 검색에만 사용) ================= */
   // 공개 선박 페이지: https://wingo-marine.com/ship/{아무 글자}-{MMSI}  → 정식 주소로 자동 이동한다
   // 페이지 안 <script id="vessel-map-data" type="application/json"> 에
   //   {position:[위도,경도], rotation:선수방향, track:[[위도,경도]...최근 24시간], port:{lat,lon,name}} 이 들어 있다

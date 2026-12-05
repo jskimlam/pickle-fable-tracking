@@ -2,8 +2,8 @@
  * pickle-ui.js — 피클마린트래킹 화면 ↔ 페이블 엔진 연결
  * ---------------------------------------------------------------------
  * 화면(HTML·CSS)은 피클 원본을 그대로 쓰고, 데이터는 페이블 엔진에서 가져온다.
- *   - 직접 조회   : FST.Engine.refreshVessel  (Wingo → VesselFinder → 도선예보)
- *   - 선박 검색   : FST.Engine.searchByName   (Wingo 공개 검색, 탱커만 표시)
+ *   - 직접 조회   : FST.Engine.refreshVessel  (Shiptrail · Wingo API(본인 키) · VesselFinder → 도선예보, 가장 최신 시각 우선)
+ *   - 선박 검색   : FST.Engine.searchByName   (Shiptrail → Wingo 공개 검색 → VesselFinder, 탱커만 표시)
  *   - 항차 계산   : FST.Engine.view           (실측/추정 구분, 항로, ETA, 출항지)
  *   - 저장        : FST.Store                 (기기 안 저장, 서버 없음)
  * 이 파일이 하는 일은 그 결과를 피클 화면 요소(칩·지도·말풍선)에 그리는 것뿐이다.
@@ -360,13 +360,13 @@
     if (!f) {
       var t1 = u + '! <b>' + U.esc(v.name) + '</b>호는 아직 확인된 위치가 없어요. ';
       if (vw.coarse) t1 += 'VesselFinder 무료 기록으로는 ' + cyan(Math.abs(vw.coarse.lat) + '°N, ' + Math.abs(vw.coarse.lon) + '°E 부근') + ' (1도 단위, ' + U.ago(vw.coarse.ts, vw.now) + ')이라 정확하지 않아요. ';
-      t1 += '🔄 최신 갱신을 누르면 Wingo에서 바로 찾아올게요.';
+      t1 += '🔄 최신 갱신을 누르면 Shiptrail·Wingo에서 바로 찾아올게요.';
       out.push({ tag: '📍 1. 현재 위치', time: '미확인', text: tag('none') + t1 });
     } else {
       var near = vo.nearText ? nearKo(vo.nearText) : BR.seaArea(f.lat, f.lon);
       var t = tag('real') + u + '! <b>' + U.esc(v.name) + '</b>호는 ' + cyan('북위 ' + f.lat.toFixed(2) + '°N, 동경 ' + f.lon.toFixed(2) + '°E') +
         ' (' + U.esc(near) + ')에서 ' + U.ago(f.t, vw.now) + ' 확인됐어요 🚢' +
-        '<span class="small-note">📡 ' + U.esc(E.srcName(f.src)) + ' 수신 ' + U.fmtKst(f.t) + (vo.wingoLive === false && f.src === 'wingo' ? ' · 최근 수신 끊김(Last seen)' : '') + '</span>';
+        '<span class="small-note">📡 ' + U.esc(E.srcName(f.src)) + ' 수신 ' + U.fmtKst(f.t) + '</span>';
       if (vw.dr) {
         t += '<div class="note-box note-amber">' + tag('est') + '같은 속력으로 항로를 따라갔다면 지금쯤 ' + amber('북위 ' + vw.dr.lat.toFixed(2) + '°N, 동경 ' + vw.dr.lon.toFixed(2) + '°E') +
           ' 부근이에요 (실측 이후 ' + U.num(vw.dr.advNm, 0) + '해리 전진 계산).</div>';
@@ -417,7 +417,8 @@
         else if (vw.laycan.level === 'early') s4 += '<div class="note-box note-cyan">ℹ️ 레이캔 시작보다 약 ' + Math.round(vw.laycan.hours) + '시간 일찍 도착할 전망이에요.</div>';
         else s4 += '<div class="note-box note-cyan">✅ 레이캔 안에 도착할 전망이에요' + (vw.laycan.hours != null ? ' (여유 약 ' + Math.round(vw.laycan.hours) + '시간)' : '') + '.</div>';
       }
-      if (oi && oi.kind === 'track') s4 += '<span class="small-note">출항지는 Wingo 항적에서 정박해 있던 자리로 판단했어요.</span>';
+      if (oi && oi.kind === 'track') s4 += '<span class="small-note">출항지는 항적에서 정박해 있던 자리로 판단했어요.</span>';
+      if (oi && oi.kind === 'st') s4 += '<span class="small-note">출항지는 Shiptrail 출항 기록 기준이에요.</span>';
       if (vw.originDoubt) s4 += '<div class="note-box note-lilac">VesselFinder 직전 항만 기록(' + U.esc(vo.lastPortText) + ')이 목적지와 같아서 오래된 기록으로 보고 출항지를 비워 뒀어요.</div>';
       var badge4 = vw.eta ? { pilot: '도선예보', calc: '실시간 연산', ais: 'AIS 입력' }[vw.eta.kind] : '확인 중';
       out.push({ tag: '⏱️ 4. ' + destTitle + ' 도착 예정일 (ETA)', time: badge4, text: s4 });
@@ -583,7 +584,7 @@
     if (/^\d{7}$/.test(q)) { addAndRefresh({ name: 'IMO ' + q, imo: q }); return; }
     if (/^\d{9}$/.test(q)) { addAndRefresh({ name: 'MMSI ' + q, mmsi: q }); return; }
     if (!canFetch()) { showResults('<div class="sr-note">선명 검색은 앱에서만 돼요. IMO(7자리)나 MMSI(9자리)로 넣어 주세요.</div>'); return; }
-    showResults('<div class="sr-note">📡 Wingo에서 탱커를 찾는 중...</div>');
+    showResults('<div class="sr-note">📡 탱커를 찾는 중...</div>');
     E.searchByName(q).then(function (r) {
       if (!r.ok) { showResults('<div class="sr-note">' + U.esc(B.errorText(r.error)) + '</div>'); return; }
       var tankers = r.list.filter(function (x) { return /tanker/i.test((x.category || '') + ' ' + (x.type || '')); });
@@ -618,7 +619,7 @@
         (f.sog != null ? ' · ' + U.num(f.sog, 1) + '노트' : '') + (f.timeAssumed ? ' · 시각 추정' : '') + '</small></div>' +
         '<button class="mbtn tiny" data-delfix="' + f.t + '">삭제</button></div>';
     }).join('') || '<div class="modal-hint">기록된 실측 위치가 없어요.</div>';
-    var originAuto = '자동 (' + (vw.originText || '미확인') + ({ track: ', 항적 기준', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')';
+    var originAuto = '자동 (' + (vw.originText || '미확인') + ({ track: ', 항적 기준', st: ', Shiptrail 출항 기록', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')';
     var destAuto = '자동 (AIS 목적지: ' + ((v.voyage && v.voyage.destText) || '미확인') + ')';
 
     $('infoCard').innerHTML =
@@ -643,10 +644,22 @@
       '<div class="modal-btns">' +
       (v.imo || v.mmsi ? '<button class="mbtn" data-act="vf">VesselFinder 원문</button>' : '') +
       (vw.dest && vw.dest.pilot === 'yspilot' ? '<button class="mbtn" data-act="pilot">도선예보 원문</button>' : '') +
-      '<button class="mbtn" data-act="wlogin">Wingo 로그인</button></div>' +
+      '</div>' + wingoKeyHtml() +
       '<div class="modal-btns"><button class="mbtn danger" data-act="end">🗑️ 관제 종료</button><button class="mbtn primary" data-act="save">저장</button></div>' +
       '</div>';
     $('infoModal').classList.add('active');
+  }
+
+  /* Wingo API 키 입력 칸 (정보창 안) — 키는 이 기기에만 저장되고 백업 파일에는 안 들어간다 */
+  function wingoKeyHtml() {
+    var st = S.get().settings;
+    var has = !!(st.wingoKey && st.wingoKey.trim());
+    return '<div class="modal-field"><span class="modal-label">Wingo API 키 (더 최신 위치)</span>' +
+      '<div class="modal-hint">' + (has ? '✅ 키 저장됨 · 이 기기에서 쓴 크레딧 ' + (st.wingoUsed || 0) + '개 (조회 1, 항적 5)' : '키가 없으면 Shiptrail·VesselFinder만 써요 (늦을 수 있음). wingo-marine.com → API에서 만든 키를 붙여 넣으세요.') + '</div>' +
+      '<div class="modal-row"><input class="modal-input" type="password" id="wingoKeyIn" autocomplete="off" placeholder="' + (has ? '새 키로 바꾸려면 여기에' : 'API 키 붙여넣기') + '"></div>' +
+      '<div class="modal-btns"><button class="mbtn" data-act="wkSave">키 저장</button>' +
+      '<button class="mbtn" data-act="wkTest"' + (has ? '' : ' disabled') + '>키 확인 (1크레딧)</button>' +
+      (has ? '<button class="mbtn danger" data-act="wkClear">키 삭제</button>' : '') + '</div></div>';
   }
 
   function closeInfo() { $('infoModal').classList.remove('active'); }
@@ -671,7 +684,21 @@
     var act = t.dataset.act;
     if (act === 'close') { closeInfo(); return; }
     if (act === 'vf') { B.openBrowser(P.vfDetailUrl(v), v.name + ' · VesselFinder'); return; }
-    if (act === 'wlogin') { B.openBrowser(P.WINGO + '/login', 'Wingo Marine 로그인'); return; }
+    if (act === 'wkSave') { // Wingo API 키 저장 (기기 안에만 보관)
+      var kin = $('wingoKeyIn').value.trim();
+      if (!kin) { toast('키를 붙여 넣어 주세요.'); return; }
+      S.get().settings.wingoKey = kin; S.save(); openInfo(); toast('키를 저장했어요. "키 확인"으로 한 번 시험해 보세요.');
+      return;
+    }
+    if (act === 'wkClear') { S.get().settings.wingoKey = ''; S.save(); openInfo(); toast('키를 지웠어요.'); return; }
+    if (act === 'wkTest') { // 키 확인: 선택한 배 1척 조회 (1크레딧)
+      t.disabled = true; t.textContent = '확인 중...';
+      E.wingoCheck(v).then(function (r) {
+        openInfo(); toast(r.text);
+        if (r.ok) renderAll({ fit: true });
+      });
+      return;
+    }
     if (act === 'pilot') { B.openBrowser(P.YSPILOT_URL, '여수항도선사회 도선예보'); return; }
     if (act === 'manual') {
       var lat = parseFloat($('mLat').value), lon = parseFloat($('mLon').value);

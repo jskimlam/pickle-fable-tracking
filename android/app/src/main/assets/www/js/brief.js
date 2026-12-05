@@ -46,7 +46,7 @@
       return msg('pos', '현재 위치',
         tag('ext') + ' 확인된 정밀 위치가 없습니다. VesselFinder 무료 화면에는 ' + bold(Math.abs(vw.coarse.lat) + '°N ' + Math.abs(vw.coarse.lon) + '°E 부근') +
         ' (1도 단위, 오차 수십 해리)만 나오고, 그마저 ' + bold(U.ago(vw.coarse.ts, vw.now)) + ' 수신값입니다. 지도에는 넓은 원으로만 표시했습니다. ' +
-        '정밀 위치는 Wingo 같은 사용자 소스를 등록하거나 위치를 직접 입력해 주세요.');
+        '정밀 위치는 갱신으로 Shiptrail·Wingo API 에서 받거나, 위치를 직접 입력해 주세요.');
     }
     if (!vw.fix) {
       return msg('pos', '현재 위치', tag('none') + ' ' + bold(v.name) + ' 의 확인된 위치가 없습니다. 갱신을 눌러 직접 조회하거나, 받은 위치 통보를 직접 입력해 주세요. 임의의 좌표는 표시하지 않습니다.');
@@ -60,7 +60,11 @@
     }
     if (vw.fresh === 'stale') html += '<br>⚠️ 실측이 하루 이상 지났습니다. 추정 위치의 오차가 클 수 있으니 갱신해 주세요.';
     var ws = vw.v.src && vw.v.src.wingo;
-    if (ws && !ws.ok && ws.error === 'login') html += '<br>🔐 Wingo 정밀 위치는 로그인이 필요합니다. ⚙ 설정 → <b>Wingo 로그인 열기</b>에서 무료 계정으로 한 번 로그인해 주세요.';
+    if (ws && !ws.ok && (ws.error === 'badkey' || ws.error === 'credits')) {
+      html += '<br>🔑 ' + U.esc(FST.Bridge.errorText(ws.error));
+    } else if ((!ws || ws.error === 'nokey') && (vw.fresh === 'aging' || vw.fresh === 'stale')) {
+      html += '<br>ℹ️ 위치가 오래됐습니다. ⚙ 설정에 <b>Wingo API 키</b>를 넣으면 더 최신 위치를 받을 수 있습니다 (무료 소스는 연안 수신이라 먼 바다에서는 끊깁니다).';
+    }
     return msg('pos', '현재 위치', html);
   }
 
@@ -84,7 +88,8 @@
     if (!vw.destText) return msg('voy', '항차', tag('none') + ' 목적지가 확인되지 않았습니다. 선박 정보에서 목적 항만을 지정하면 항로와 ETA 를 계산합니다.');
     var oi = vw.originInfo;
     var html = (vw.originText ? bold(vw.originText) + (vw.originTs ? ' (' + (vw.originTsEst ? '약 ' : '') + U.fmtKst(vw.originTs) + ' 출항)' : '') + ' → ' : '') + bold(vw.destText) + '.';
-    if (oi && oi.kind === 'track') html += ' ' + tag('real') + ' 출항지는 Wingo 항적에서 정박해 있던 자리로 판단했습니다' + (vo.lastPortText && R2(vo.lastPortText) !== oi.port.id ? ' (VesselFinder 직전 항만 기록 “' + U.esc(vo.lastPortText) + '”은 이 기항을 놓친 이전 기록).' : '.');
+    if (oi && oi.kind === 'st') html += ' ' + tag('real') + ' 출항지는 Shiptrail 이 AIS 로 감지한 직전 출항 기록입니다.';
+    if (oi && oi.kind === 'track') html += ' ' + tag('real') + ' 출항지는 항적에서 정박해 있던 자리로 판단했습니다' + (vo.lastPortText && R2(vo.lastPortText) !== oi.port.id ? ' (VesselFinder 직전 항만 기록 “' + U.esc(vo.lastPortText) + '”은 이 기항을 놓친 이전 기록).' : '.');
     if (vw.originDoubt) html += ' ⚠️ VesselFinder 직전 항만 기록(' + U.esc(vo.lastPortText) + ')이 목적지와 같아 오래된 기록으로 보고 출항지를 비워 뒀습니다. 선박 정보에서 직접 고를 수 있습니다.';
     if (vw.remainNm != null) {
       html += ' 남은 항정 약 ' + bold(U.num(vw.remainNm, 0) + '해리') + (vw.progress != null ? ' (진행 ' + Math.round(vw.progress * 100) + '%)' : '') + '.';
@@ -139,8 +144,8 @@
       parts.push((s.ok ? '✅ ' : '⚠️ ') + U.esc(s.label) + ' ' + U.fmtHm(s.at) + (s.ok ? (s.info ? ' · ' + U.esc(s.info) : '') : ' · ' + U.esc(FST.Bridge.errorText(s.error))));
     });
     var html = parts.length ? parts.join('<br>') : '아직 직접 조회한 기록이 없습니다. 갱신을 누르면 소스별 결과가 여기에 남습니다.';
-    var wOk = v.src && v.src.wingo && v.src.wingo.ok;
-    if (!wOk && v.voyage && v.voyage.satNote) html += '<br>ℹ️ 정밀 좌표는 Wingo 에서 읽습니다. VesselFinder 무료 화면의 위치는 1도 단위 개략값입니다.';
+    var pOk = v.src && ((v.src.wingo && v.src.wingo.ok) || (v.src.shiptrail && v.src.shiptrail.ok));
+    if (!pOk && v.voyage && v.voyage.satNote) html += '<br>ℹ️ 정밀 좌표는 Shiptrail·Wingo API 에서 읽습니다. VesselFinder 무료 화면의 위치는 1도 단위 개략값입니다.';
     return msg('trust', '조회 결과', html);
   }
 

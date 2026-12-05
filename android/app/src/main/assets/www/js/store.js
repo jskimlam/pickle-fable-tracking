@@ -64,7 +64,9 @@
       selectedId: null,
       settings: {
         mapStyle: 'sat',                               // sat(위성) / chart(일반)
-        customSources: []                              // [{id, name, url}] 사용자 지정 소스 (Wingo 등)
+        customSources: [],                             // [{id, name, url}] 사용자 지정 소스
+        wingoKey: '',                                  // Wingo API 키 (이 기기 안에만 저장, 백업 내보내기에는 넣지 않는다)
+        wingoUsed: 0                                   // 이 앱이 쓴 Wingo 크레딧 (키를 바꾸면 0 으로 되돌림)
       }
     };
   }
@@ -153,10 +155,17 @@
   S.reset = function () { state = defaults(); state.selectedId = state.vessels[0].id; S.save(); };
 
   // 백업용 내보내기 / 가져오기
-  S.exportJson = function () { return JSON.stringify(S.get(), null, 2); };
+  S.exportJson = function () {                          // 비밀인 API 키는 백업 글자에 넣지 않는다 (복사·공유해도 새지 않게)
+    var o = JSON.parse(JSON.stringify(S.get()));
+    if (o.settings) { delete o.settings.wingoKey; delete o.settings.wingoUsed; }
+    return JSON.stringify(o, null, 2);
+  };
   S.importJson = function (txt) {
     var o = JSON.parse(txt);                           // 형식이 틀리면 여기서 예외 → 호출부가 안내문 표시
     if (!o || !Array.isArray(o.vessels)) throw new Error('format');
+    var keep = S.get().settings || {};                 // 가져오기로 지금 넣어 둔 키가 지워지지 않게 보존
+    o.settings = o.settings || {};
+    if (!o.settings.wingoKey) { o.settings.wingoKey = keep.wingoKey || ''; o.settings.wingoUsed = keep.wingoUsed || 0; }
     state = o;
     S.save();
     S.load();
