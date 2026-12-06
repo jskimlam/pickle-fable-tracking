@@ -406,9 +406,13 @@
       if (vw.pilotNext && vw.pilotNext.kind === 'B') lines.push('도선예보 기준 ' + amber(U.fmtKst(vw.pilotNext.ts)) + ' 도선사 승선 예정 ' + tag('real'));
       if (vw.etaCalc && vw.state !== 'stopped') lines.push('지금 속력이면 ' + amber(U.fmtKst(vw.etaCalc) + ' KST') + ' 도착 계산 ' + tag('est'));
       if (vw.etaAis) lines.push('선박이 AIS에 입력한 ETA ' + amber(U.fmtKst(vw.etaAis)) + ' ' + tag('ext'));
+      if (vw.etaAisStale) lines.push('AIS에 남은 ETA ' + U.fmtKst(vw.etaAisStale) + '은 선원이 갱신하지 않은 오래된 값이라 쓰지 않았어요.');
       if (lines.length) s4 += '<br>' + lines.join('<br>');
       else s4 += '<br>' + tag('none') + '도착 시각을 계산할 정보가 아직 부족해요.';
       if (vw.remainNm != null) s4 += '<br>남은 거리는 약 ' + cyan(U.num(vw.remainNm, 0) + '해리') + (vw.progress != null ? ' (진행 ' + Math.round(vw.progress * 100) + '%)' : '') + '예요.';
+      if (vw.destConflict) {
+        s4 += '<div class="note-box note-amber">⚠️ 목적지를 ' + U.esc(vw.destConflict.user.ko) + '로 지정해 뒀는데 AIS 목적지는 ' + U.esc(vw.destConflict.ais.ko) + '(' + U.esc(vw.destConflict.text || '') + ')예요. 선박 정보에서 목적지를 \'자동\'으로 바꾸면 AIS를 따라가요.</div>';
+      }
       if (vw.etaCalc && vw.etaAis && Math.abs(vw.etaCalc - vw.etaAis) > 6 * 36e5) {
         s4 += '<div class="note-box note-amber">⚠️ 계산 ETA와 AIS 입력 ETA가 ' + Math.round(Math.abs(vw.etaCalc - vw.etaAis) / 36e5) + '시간 차이 나요. 대리점 통보로 확인이 필요해요.</div>';
       }
@@ -659,7 +663,10 @@
       '<div class="modal-row"><input class="modal-input" type="password" id="wingoKeyIn" autocomplete="off" placeholder="' + (has ? '새 키로 바꾸려면 여기에' : 'API 키 붙여넣기') + '"></div>' +
       '<div class="modal-btns"><button class="mbtn" data-act="wkSave">키 저장</button>' +
       '<button class="mbtn" data-act="wkTest"' + (has ? '' : ' disabled') + '>키 확인 (1크레딧)</button>' +
-      (has ? '<button class="mbtn danger" data-act="wkClear">키 삭제</button>' : '') + '</div></div>';
+      (has ? '<button class="mbtn danger" data-act="wkClear">키 삭제</button>' : '') + '</div></div>' +
+      '<div class="modal-field"><span class="modal-label">목적지</span>' +
+      '<div class="modal-hint">기본은 AIS 목적지를 따라가요. 여수 도선예보에 올라온 배는 여수·광양으로 봐요. 예전에 직접 지정한 목적지를 모두 되돌리려면 아래 버튼을 누르세요.</div>' +
+      '<div class="modal-btns"><button class="mbtn" data-act="destAutoAll">모든 선박 목적지를 자동으로</button></div></div>';
   }
 
   function closeInfo() { $('infoModal').classList.remove('active'); }
@@ -690,6 +697,7 @@
       S.get().settings.wingoKey = kin; S.save(); openInfo(); toast('키를 저장했어요. "키 확인"으로 한 번 시험해 보세요.');
       return;
     }
+    if (act === 'destAutoAll') { var nAuto = E.resetDestAuto(); renderAll({ fit: true }); openInfo(); toast(nAuto ? nAuto + '척의 목적지를 자동으로 바꿨어요.' : '이미 모두 자동이에요.'); return; }
     if (act === 'wkClear') { S.get().settings.wingoKey = ''; S.save(); openInfo(); toast('키를 지웠어요.'); return; }
     if (act === 'wkTest') { // 키 확인: 선택한 배 1척 조회 (1크레딧)
       t.disabled = true; t.textContent = '확인 중...';

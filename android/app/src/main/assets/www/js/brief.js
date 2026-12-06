@@ -98,9 +98,13 @@
     if (vw.pilotNext && vw.pilotNext.kind === 'B') lines.push('도선예보 ' + bold(U.fmtKst(vw.pilotNext.ts)) + ' 승선');
     if (vw.etaCalc) lines.push('계산 ETA ' + bold(U.fmtKst(vw.etaCalc)) + ' ' + tag('est') + ' (현재 속력 유지 가정)');
     if (vw.etaAis) lines.push('AIS 입력 ETA ' + bold(U.fmtKst(vw.etaAis)) + ' ' + tag('ext') + ' (선박 입력값을 UTC 로 본 것, 현지시각으로 넣는 배도 있음)');
+    if (vw.etaAisStale) lines.push('AIS 입력 ETA ' + U.fmtKst(vw.etaAisStale) + ' 는 선원이 갱신하지 않은 오래된 값이라 쓰지 않았습니다.');
     if (lines.length) html += '<br>' + lines.join('<br>');
     if (vw.etaCalc && vw.etaAis && Math.abs(vw.etaCalc - vw.etaAis) > 6 * 36e5) {
       html += '<br>⚠️ 계산 ETA 와 AIS 입력 ETA 가 ' + Math.round(Math.abs(vw.etaCalc - vw.etaAis) / 36e5) + '시간 차이 납니다. 대리점 통보로 확인이 필요합니다.';
+    }
+    if (vw.destConflict) {
+      html += '<br>⚠️ 목적지를 ' + bold(vw.destConflict.user.ko) + ' 로 지정해 두었지만 AIS 목적지는 ' + bold(vw.destConflict.ais.ko) + '(' + U.esc(vw.destConflict.text || '') + ') 입니다. 선박 정보에서 목적지를 ‘자동’으로 바꾸면 AIS 를 따라갑니다.';
     }
     if (vw.laycan) {
       if (vw.laycan.level === 'late') html += '<br>🚨 레이캔 종료보다 약 ' + bold(Math.round(vw.laycan.hours) + '시간 늦게') + ' 도착할 전망입니다.';

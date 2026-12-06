@@ -21,6 +21,7 @@
 
   var DR_MAX_HOURS = 96;                               // 이보다 오래된 실측으로는 추정 위치를 만들지 않는다
   var routeCache = {};                                 // 항로 계산 결과 캐시 (같은 입력이면 다시 계산하지 않음)
+  var pilotRaw = null;                                 // 여수 도선예보 원본(2분 보관): 전체 갱신 때 선박마다 다시 읽지 않게
 
   /* ================= 갱신 ================= */
 
@@ -196,11 +197,18 @@
 
     // ⑤ 도선예보 (목적 항만이 지원 대상일 때만)
     function doPilot() {
-      var port = E.destPort(v);
-      if (!port || port.pilot !== 'yspilot') { v.pilotRows = []; return Promise.resolve(); } // 여수·광양행이 아니면 이전에 저장된 도선 일정을 지운다
+      // 목적지와 상관없이 모든 선박에 대해 예보표를 본다: 표에 올라와 있으면 도선사회가 배정한 실제 여수·광양 일정이다
+      var port = v.destPortId && R.portById(v.destPortId);
+      if (port && port.pilot !== 'yspilot') { v.pilotRows = []; return Promise.resolve(); } // 사용자가 다른 항만으로 지정했으면 조회하지 않는다
       step('여수 도선예보', 'run');
       var dates = [0, 1, 2].map(function (k) { return U.kstYmd(Date.now(), k); }); // 오늘·내일·모레
-      return B.scrape({ url: P.YSPILOT_URL, script: P.yspilotScript(dates), timeoutMs: 25000 }).then(function (res) {
+      var pkey = dates.join(',');
+      var pq = (pilotRaw && pilotRaw.key === pkey && Date.now() - pilotRaw.t < 120000) ? Promise.resolve(pilotRaw.res) // 같은 갱신 안에서는 한 번만 읽는다
+        : B.scrape({ url: P.YSPILOT_URL, script: P.yspilotScript(dates), timeoutMs: 25000 }).then(function (r) {
+          if (r.ok) pilotRaw = { key: pkey, t: Date.now(), res: r };
+          return r;
+        });
+      return pq.then(function (res) {
         if (!res.ok) { record('yspilot', '여수 도선예보', { ok: false, error: res.error }); return; }
         var d = P.parseYsPilot(res.data, v);
         if (!d.ok) { record('yspilot', '여수 도선예보', d); return; }
@@ -286,6 +294,12 @@
   // 더 오래된 소스는 비어 있는 칸만 채운다 (오래된 값이 새 값을 덮지 않게)
   function applyVoyage(v, d) {
     var vo = v.voyage = v.voyage || {};
+    var nowTs = Date.now();
+    // 낡은 항해정보(ETA 가 출항 이전이거나 3일 넘게 지남)는 선원이 갱신하지 않은 지난 항차 값이다. 같은 메시지의 목적지도 함께 버린다
+    if (d.etaTs && E.etaStale(vo, d.etaTs, nowTs)) {
+      d = { posTs: d.posTs, destText: '', etaTs: null, draught: d.draught, sog: d.sog, cog: d.cog, staleEtaTs: d.etaTs };
+    }
+    var curStale = !!(vo.etaTs && E.etaStale(vo, vo.etaTs, nowTs));
     var nd = U.normName(d.destText || ''), no = U.normName(vo.destText || '');
     var newer = d.posTs != null && (vo.posTs == null || d.posTs >= vo.posTs);
     if (newer) {
@@ -297,14 +311,22 @@
       if (d.cog != null) vo.cog = d.cog;
       vo.posTs = d.posTs;
     } else {
+      if (curStale && d.etaTs) {                       // 지금 들고 있는 항해정보가 낡았으면, 더 오래된 소스라도 유효한 목적지·ETA 가 이긴다
+        if (d.destText) vo.destText = d.destText;
+        vo.etaTs = d.etaTs; vo.etaText = d.etaText || ''; vo.etaKind = d.etaKind || 'ETA';
+      }
       if (d.destText && !vo.destText) vo.destText = d.destText;
       if (d.etaTs && !vo.etaTs && (!no || nd === no)) { vo.etaTs = d.etaTs; vo.etaText = d.etaText || ''; vo.etaKind = d.etaKind || 'ETA'; }
       if (d.draught != null && vo.draught == null) vo.draught = d.draught;
       if (d.sog != null && vo.sog == null) vo.sog = d.sog;
       if (d.cog != null && vo.cog == null) vo.cog = d.cog;
     }
-    vo.at = Date.now();
+    if (d.staleEtaTs) vo.staleEtaTs = d.staleEtaTs;     // 버린 값은 화면에 '낡은 값'으로 알리려고 남긴다
+    else if (d.etaTs) vo.staleEtaTs = null;
+    vo.at = nowTs;
   }
+
+  E._applyVoyage = applyVoyage;                       // 테스트용 공개
 
   // 제원(번호·호출부호·선종·국적·크기)을 비어 있는 칸에 채운다
   function applyIdentity(v, d) {
@@ -382,9 +404,39 @@
   /* ================= 계산 ================= */
 
   // 목적 항만: 사용자가 고른 값 우선, 없으면 AIS 목적지 문구에서 추정
-  E.PILOT_MAX_NM = 500;   // 3일 예보에 닿을 수 있는 최대 거리 (약 7노트 × 72시간). 이보다 멀면 도선 일정은 다른 항차로 본다
-  E.destPort = function (v) {
-    return (v.destPortId && R.portById(v.destPortId)) || R.matchPort(v.voyage && v.voyage.destText) || null;
+  E.PILOT_MAX_NM = 1000;  // 3일 예보에 닿을 수 있는 한계 거리 (약 14노트 × 72시간). 이보다 멀면 이름만 같은 다른 배의 줄로 본다
+  // 아직 끝나지 않은 도선 일정이 있는가 (여수 도선예보에 이 배가 올라와 있는가)
+  E.hasLivePilot = function (v, now) {
+    now = now || Date.now();
+    return (v.pilotRows || []).some(function (r) { return r.ts && r.ts > now - 3 * 36e5 && r.spec !== '완료'; });
+  };
+  // 목적 항만. 우선순위: 사용자가 고른 값 > 여수 도선예보에 올라와 있음(도선사회가 배정한 실제 일정) > AIS 목적지
+  E.destPort = function (v, now) {
+    if (v.destPortId && R.portById(v.destPortId)) return R.portById(v.destPortId);
+    if (E.hasLivePilot(v, now)) return R.portById('yeosu');
+    return R.matchPort(v.voyage && v.voyage.destText) || null;
+  };
+  // 사용자가 목적지를 따로 지정했는데 AIS 목적지가 다른 항만이면 그 AIS 항만 (경고용)
+  E.destConflict = function (v) {
+    if (!v.destPortId) return null;
+    var up = R.portById(v.destPortId), ap = R.matchPort(v.voyage && v.voyage.destText);
+    return (up && ap && ap.id !== up.id) ? { user: up, ais: ap, text: v.voyage.destText } : null;
+  };
+  // 모든 선박의 목적지를 AIS 자동 추적으로 되돌린다
+  E.resetDestAuto = function () {
+    var n = 0;
+    S.get().vessels.forEach(function (v) { if (v.destPortId) { v.destPortId = ''; n++; } });
+    routeCache = {};
+    S.save();
+    return n;
+  };
+  // 낡은 AIS ETA 판정: 출항 시각보다 이르거나(지난 항차 값), 지난 지 3일이 넘은 값
+  var ETA_STALE_MS = 3 * 864e5;
+  E.etaStale = function (vo, etaTs, now, depExtra) {
+    if (!etaTs) return false;
+    if (now - etaTs > ETA_STALE_MS) return true;
+    var deps = [vo && vo.atdTs, vo && vo.stFrom && vo.stFrom.ts, depExtra].filter(function (x) { return x; });
+    return deps.some(function (t) { return etaTs < t; });
   };
   // 출항 항만과 그 근거. 우선순위: 사용자가 고른 값 > Shiptrail 출항 기록 > 항적의 정지 지점 > VesselFinder 직전 항만 > 예비값(이관값)
   // → {port, kind:'user'|'st'|'track'|'vf'|'hint', ts, tsEst, text}
@@ -448,7 +500,7 @@
     var fix = fixes.length ? fixes[fixes.length - 1] : null; // 가장 최근 실측
     vw.fix = fix;
     vw.coarse = (!fix && v.voyage && v.voyage.coarse) ? v.voyage.coarse : null; // 실측이 없을 때만 개략 위치 사용
-    vw.dest = E.destPort(v);
+    vw.dest = E.destPort(v, now);
     var oi = E.originInfo(v);
     vw.originInfo = oi;
     vw.origin = oi ? oi.port : null;
@@ -548,6 +600,10 @@
 
     // AIS 에 선박이 입력한 ETA (UTC 로 간주한 값)
     vw.etaAis = (v.voyage && v.voyage.etaKind !== 'ATA' && v.voyage.etaTs) ? v.voyage.etaTs : null;
+    vw.etaAisStale = null;                              // 낡아서 쓰지 않는 AIS ETA (화면에 '오래된 값' 으로만 알림)
+    if (vw.etaAis && E.etaStale(v.voyage, vw.etaAis, now, vw.originTs)) { vw.etaAisStale = vw.etaAis; vw.etaAis = null; }
+    else if (!vw.etaAis && v.voyage && v.voyage.staleEtaTs) vw.etaAisStale = v.voyage.staleEtaTs;
+    vw.destConflict = E.destConflict(v);                // 지정한 목적지와 AIS 목적지가 다르면 알린다
 
     // 대표 ETA: 도선예보 > 계산값 > AIS 입력값 순으로 신뢰
     vw.eta = vw.pilotNext && vw.pilotNext.kind === 'B' ? { ts: vw.pilotNext.ts, kind: 'pilot', label: '도선 승선 예정' }

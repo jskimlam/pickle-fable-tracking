@@ -24,15 +24,15 @@
     var t1 = Date.UTC(2026, 10, 11, 8, 44);            // SUNRISE SAMBU: 11/11 17:44 KST 로 기록된 값
     var t2 = Date.UTC(2026, 10, 11, 9, 15);            // 나머지: 이관 커밋 시각(11/11 18:15 KST)으로 간주
     return [
-      mk('SUNRISE SAMBU', '9288007', { mmsi: '440213000', callsign: 'DSNR6', cargo: 'SM', originPortId: 'anping', destPortId: 'yeosu',
+      mk('SUNRISE SAMBU', '9288007', { mmsi: '440213000', callsign: 'DSNR6', cargo: 'SM', originPortId: 'anping',
         fix: { t: t1, lat: 33.0287, lon: 126.6602, sog: 11.1, cog: 73 } }),
-      mk('MI LAN', '9342047', { mmsi: '413378950', callsign: 'BPPB8', cargo: '', originPortId: 'jinshan', destPortId: 'panjin',
+      mk('MI LAN', '9342047', { mmsi: '413378950', callsign: 'BPPB8', cargo: '', originPortId: 'jinshan',
         fix: { t: t2, lat: 40.4404, lon: 121.8409, sog: 0.2, cog: 299, timeAssumed: true } }),
-      mk('YC COSMOS', '9409364', { mmsi: '441878000', callsign: 'DSRJ2', cargo: '', destPortId: 'yeosu',
+      mk('YC COSMOS', '9409364', { mmsi: '441878000', callsign: 'DSRJ2', cargo: '',
         fix: { t: t2, lat: 33.8707, lon: 128.1509, sog: 7.4, cog: 248, timeAssumed: true } }),
-      mk('PACIFIC SAMBU', '9268306', { mmsi: '441312000', cargo: 'BD', destPortId: 'yeosu',
+      mk('PACIFIC SAMBU', '9268306', { mmsi: '441312000', cargo: 'BD',
         fix: { t: t2, lat: 33.72, lon: 126.85, sog: 8.4, cog: 15, timeAssumed: true } }),
-      mk('TN IDUN', '9244879', { mmsi: '440437000', callsign: 'D7AT', cargo: '', originPortId: 'daesan', destPortId: 'yeosu',
+      mk('TN IDUN', '9244879', { mmsi: '440437000', callsign: 'D7AT', cargo: '', originPortId: 'daesan',
         fix: { t: t2, lat: 36.6814, lon: 125.9045, sog: 7.9, cog: 190, timeAssumed: true } })
     ];
     function mk(name, imo, o) {
