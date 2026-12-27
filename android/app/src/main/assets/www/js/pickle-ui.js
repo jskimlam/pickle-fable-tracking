@@ -334,12 +334,12 @@
     var el = $('voyageStrip');
     if (!vw || (!vw.originText && !vw.destText)) { el.innerHTML = ''; return; }
     var pct = Math.round((vw.progress || 0) * 100);
-    var ot = vw.originTs ? (vw.originTsEst ? '약 ' : '') + U.fmtKst(vw.originTs) + ' 출항' : '출항지';
+    var ot = vw.originTs ? (vw.originTsEst ? '약 ' : '') + U.fmtKst(vw.originTs) + ' 출항' : vw.originStale ? '이전 기록 ' + vw.originStale.text + ' ' + U.fmtKst(vw.originStale.ts) : '출항지';
     el.innerHTML =
       '<div class="vs-ends"><div>' + U.esc(ot) + '<b>' + U.esc(vw.originText || '미확인') + '</b></div>' +
       '<div>' + (vw.eta ? U.esc(vw.eta.label) + ' ' + U.fmtKst(vw.eta.ts) : '목적지') + '<b>' + U.esc(vw.destText || '미확인') + '</b></div></div>' +
       '<div class="vs-bar"><div class="done" style="width:' + pct + '%"></div><i class="end-d"></i><span class="ship" style="left:' + pct + '%">🚢</span></div>' +
-      '<div class="vs-meta"><span>항해 <b>' + U.num(vw.sailedNm, 0) + '</b>해리</span><span>' + (vw.cur && vw.cur.est ? '추정 위치 기준 ' : '') + '<b>' + pct + '%</b></span>' +
+      '<div class="vs-meta"><span>항해 <b>' + U.num(vw.sailedNm, 0) + '</b>해리</span><span>' + (vw.cur && vw.cur.est ? '추정 위치 기준 ' : '') + '<b>' + (vw.progress == null ? '-' : pct + '%') + '</b></span>' +
       '<span>잔여 <b>' + U.num(vw.remainNm, 0) + '</b>해리</span></div>';
   }
 
@@ -423,6 +423,7 @@
       }
       if (oi && oi.kind === 'track') s4 += '<span class="small-note">출항지는 항적에서 정박해 있던 자리로 판단했어요.</span>';
       if (oi && oi.kind === 'st') s4 += '<span class="small-note">출항지는 Shiptrail 출항 기록 기준이에요.</span>';
+      if (vw.originStale) s4 += '<div class="note-box note-lilac">직전 출항 기록(' + U.esc(vw.originStale.text) + ' ' + U.fmtKst(vw.originStale.ts) + ')은 그 뒤 평균 ' + U.num(vw.originStale.kn, 1) + '노트밖에 안 돼서, 중간에 다른 항구를 들른 걸로 보고 쓰지 않았어요.</div>';
       if (vw.originDoubt) s4 += '<div class="note-box note-lilac">VesselFinder 직전 항만 기록(' + U.esc(vo.lastPortText) + ')이 목적지와 같아서 오래된 기록으로 보고 출항지를 비워 뒀어요.</div>';
       var badge4 = vw.eta ? { pilot: '도선예보', calc: '실시간 연산', ais: 'AIS 입력' }[vw.eta.kind] : '확인 중';
       out.push({ tag: '⏱️ 4. ' + destTitle + ' 도착 예정일 (ETA)', time: badge4, text: s4 });

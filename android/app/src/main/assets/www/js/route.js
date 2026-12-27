@@ -211,15 +211,93 @@
 
   /* ---------- 항차 항로 ---------- */
 
+  var LANE_NM = 5;                                     // 진입로에서 이 거리 안이면 그 진입로 위에 있는 것으로 본다
+
+  // 점 p 에서 꺾은선 line 까지 가장 가까운 곳 → {d: 거리(해리), i: 구간 번호, t: 구간 안 비율}
+  function onLine(p, line) {
+    var best = { d: Infinity, i: 0, t: 0 }, k = Math.cos(p[0] * Math.PI / 180); // 경도 1도의 폭 보정
+    for (var i = 0; i + 1 < line.length; i++) {
+      var ax = (line[i][1] - p[1]) * k, ay = line[i][0] - p[0];
+      var bx = (line[i + 1][1] - p[1]) * k, by = line[i + 1][0] - p[0];
+      var dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+      var t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+      var d = Math.sqrt(Math.pow(ax + dx * t, 2) + Math.pow(ay + dy * t, 2)) * 60;
+      if (d < best.d) best = { d: d, i: i, t: t };
+    }
+    return best;
+  }
+
+  // pos 가 어느 항만의 진입로 위(외해 진입점보다 안쪽)에 있는지 → {port, on} 또는 null
+  function laneOf(pos, except) {
+    if (!R.isLand(pos[0], pos[1]) && !R.nearPort(pos, 14)) return null; // 넓은 바다를 지나는 배는 해당 없음
+    var best = null;
+    (root.FST_PORTS || []).forEach(function (p) {
+      if (except && p.id === except.id) return;
+      var on = onLine(pos, p.approach.concat([[p.lat, p.lon]]));
+      if (on.d <= LANE_NM && on.i + on.t > 0 && (!best || on.d < best.on.d)) best = { port: p, on: on };
+    });
+    return best;
+  }
+
+  // 경로에서 육지 위를 지나는 길이(해리)
+  R.landNm = function (pts) {
+    ensure();
+    var sum = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i], d = U.distNm(a, b), n = Math.max(1, Math.ceil(d));
+      for (var k = 0; k < n; k++) {
+        var t = (k + 0.5) / n;
+        if (R.isLand(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) sum += d / n;
+      }
+    }
+    return sum;
+  };
+
+  // 실측점 a → b 를 잇는 선. 직선이 육지를 지나면 바다(또는 강 진입로)로 돌아가는 선을 돌려준다
+  R.trackPath = function (a, b) {
+    var direct = U.distNm(a, b), hit = R.landNm([a, b]);
+    if (hit < 1.5) return [a, b];                      // 해안선 자료의 오차 수준이면 실측을 그대로 잇는다
+    var list = root.FST_PORTS || [];
+    for (var i = 0; i < list.length; i++) {            // 두 점이 같은 진입로(강) 위면 그 물길을 따라 잇는다
+      var line = list[i].approach.concat([[list[i].lat, list[i].lon]]);
+      var oa = onLine(a, line), ob = onLine(b, line);
+      if (oa.d > LANE_NM || ob.d > LANE_NM) continue;
+      var fwd = oa.i + oa.t <= ob.i + ob.t;
+      var mid = fwd ? line.slice(oa.i + 1, ob.i + 1) : line.slice(ob.i + 1, oa.i + 1).reverse();
+      return [a].concat(mid, [b]);
+    }
+    var la = laneOf(a), lb = laneOf(b), pa = [a], pb = [b], ga = a, gb = b; // 한쪽만 강·항내면 외해까지 나가서 잇는다
+    if (la) { pa = [a].concat(la.port.approach.slice(0, la.on.i + 1).reverse()); ga = pa[pa.length - 1]; }
+    if (lb) { pb = lb.port.approach.slice(0, lb.on.i + 1).concat([b]); gb = pb[0]; }
+    var alt = pa.concat(R.seaPath(ga, gb).slice(1, -1), pb);
+    // 짧은 구간인데 터무니없이 돌아가면(섬 사이 수로 등) 실측을 믿고 직선으로 둔다
+    if (direct < 30 && U.pathNm(alt) > Math.max(direct * 3, 40)) return [a, b];
+    return R.landNm(alt) < hit || la || lb ? alt : [a, b];
+  };
+
   // 현재 위치 → 목적 항만 부두까지의 항로
   R.toPort = function (pos, port) {
     ensure();
     var ap = port.approach, berth = [port.lat, port.lon];
     var dShip = U.distNm(pos, berth);                  // 선박 ~ 부두 거리
     var dGate = U.distNm(ap[0], berth);                // 외해 진입점 ~ 부두 거리
-    if (dShip <= dGate * 1.15) {                       // 이미 진입 구간 안쪽이면 남은 경유점만 따라간다
+    if (dShip <= dGate * 1.15) {                       // 진입 구간 거리 안쪽이면 남은 경유점만 따라간다
       var rest = ap.filter(function (q) { return U.distNm(q, berth) < dShip - 0.5; });
-      return [pos].concat(rest, [berth]);
+      // 단, 거리만 가깝고 육지 너머에 있는 배(예: 롄윈강 → 난징)는 제외한다
+      if (dShip < 8 || !R.lineHitsLand(pos, rest[0] || berth)) return [pos].concat(rest, [berth]);
+    }
+    var on = onLine(pos, ap.concat([berth]));          // 목적항 진입로(강·수도) 위에 이미 들어와 있으면 거기서부터 따라간다
+    if (on.d <= LANE_NM && on.i + on.t > 0) return [pos].concat(ap.slice(on.i + 1), [berth]);
+
+    var lane = laneOf(pos, port);                      // 다른 항만의 진입로(강 안쪽 등) 위에 있는지
+    if (lane) {
+      var line = lane.port.approach.concat([[lane.port.lat, lane.port.lon]]);
+      var meet = onLine(berth, line);                  // 목적항이 같은 진입로 중간에 있으면(같은 강) 바다로 나가지 않고 바로 간다
+      if (meet.d <= LANE_NM && meet.i + meet.t < lane.on.i + lane.on.t && meet.i + meet.t > 0) {
+        return [pos].concat(line.slice(meet.i + 1, lane.on.i + 1).reverse(), [berth]);
+      }
+      var exit = line.slice(0, lane.on.i + 1).reverse(); // 진입로를 거꾸로 타고 외해로 나간다
+      return [pos].concat(exit, R.seaPath(line[0], ap[0]).slice(1), ap.slice(1), [berth]);
     }
     var here = R.nearPort(pos, 14);                    // 선박이 다른 항만 안(부두·정박지)에 있는지
     if (here && here.id !== port.id) {                 // 그렇다면 그 항만의 진입로를 거꾸로 타고 나간다

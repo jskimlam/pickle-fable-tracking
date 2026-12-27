@@ -45,7 +45,7 @@
   var PORTS = [
     /* ---------------- 대한민국 ---------------- */
     { id: 'yeosu', ko: '여수·광양', en: 'Yeosu / Gwangyang', locode: ['KRYOS', 'KRKAN'],
-      alias: ['YEOSU', 'YOSU', 'YEOSU ANCH', 'GWANGYANG', 'KWANGYANG', 'GWANGYANG ANCH', 'KR YOS', 'KR KAN', 'YOS', 'KAN', '여수', '광양', '중흥', '낙포'],
+      alias: ['YEOSU', 'YOSU', 'YEOSU ANCH', 'GWANGYANG', 'KWANGYANG', 'GWANGYANG ANCH', 'KR YOS', 'KR KAN', 'YOS', 'KAN', 'KR YSU', 'YSU', '여수', '광양', '중흥', '낙포'],
       lat: 34.8428, lon: 127.675, approach: YEOSU_APPROACH,
       rule: '묘도수로는 단독 통항(교행 금지)·속력 제한 구간이라 도선 순번에 따라 대기가 생길 수 있습니다.',
       pilot: 'yspilot' },
@@ -85,7 +85,7 @@
       rule: '장강구는 통항 분리·조고 대기가 있으며 안개 시 통제가 잦습니다.', pilot: null },
     { id: 'jiangyin', ko: '장인(장강)', en: 'Jiangyin', locode: ['CNJIA'],
       alias: ['JIANGYIN', 'CN JIA', 'CJG', '장인', '강음'],
-      lat: 31.930, lon: 120.270, approach: YANGTZE_IN.concat([[31.95, 120.75]]),
+      lat: 31.930, lon: 120.270, approach: YANGTZE_IN.concat([[31.95, 120.75], [31.97, 120.42]]),
       rule: '장강 내부 항만은 강 도선(장강 인항) 구간이 길어 하구 통과 후에도 1일 안팎이 더 걸립니다.', pilot: null },
     { id: 'zhangjiagang', ko: '장자강(장강)', en: 'Zhangjiagang', locode: ['CNZJG'],
       alias: ['ZHANGJIAGANG', 'CN ZJG', 'ZJG', '장가항', '장자강'],
@@ -93,7 +93,7 @@
       rule: '장강 내부 항만은 강 도선(장강 인항) 구간이 길어 하구 통과 후에도 1일 안팎이 더 걸립니다.', pilot: null },
     { id: 'nanjing', ko: '난징(장강)', en: 'Nanjing', locode: ['CNNKG', 'CNNJG'],
       alias: ['NANJING', 'CN NKG', 'CN NJG', 'NJG', '난징', '남경'],
-      lat: 32.150, lon: 118.850, approach: YANGTZE_IN.concat([[31.95, 120.75], [32.20, 119.60]]),
+      lat: 32.150, lon: 118.850, approach: YANGTZE_IN.concat([[31.95, 120.75], [31.97, 120.42], [31.94, 120.27], [32.02, 120.00], [32.20, 119.83], [32.29, 119.68], [32.22, 119.45], [32.25, 119.20], [32.20, 119.05]]),
       rule: '장강 내부 항만은 강 도선(장강 인항) 구간이 길어 하구 통과 후에도 1~2일이 더 걸립니다.', pilot: null },
     { id: 'jinshan', ko: '진산', en: 'Jinshan', locode: ['CNJSN'],
       alias: ['JINSHAN', 'CN JSN', 'JIN SHAN', '진산', '금산'],

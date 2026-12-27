@@ -404,6 +404,7 @@
   /* ================= 계산 ================= */
 
   // 목적 항만: 사용자가 고른 값 우선, 없으면 AIS 목적지 문구에서 추정
+  E.ORIGIN_MIN_KN = 3;                                  // 출항 후 평균 속력이 이보다 느리면 출항 기록이 낡은 것으로 본다
   E.PILOT_MAX_NM = 1000;  // 3일 예보에 닿을 수 있는 한계 거리 (약 14노트 × 72시간). 이보다 멀면 이름만 같은 다른 배의 줄로 본다
   // 아직 끝나지 않은 도선 일정이 있는가 (여수 도선예보에 이 배가 올라와 있는가)
   E.hasLivePilot = function (v, now) {
@@ -572,16 +573,29 @@
         for (var i = 1; i < segFx.length; i++) {
           var a = [segFx[i - 1].lat, segFx[i - 1].lon], b = [segFx[i].lat, segFx[i].lon];
           if (U.distNm(a, b) < 0.05) continue;         // 사실상 같은 자리
-          // 실측점은 실제로 배가 있던 자리라 그대로 잇는다. 기록 공백이 길고(30해리+) 직선이 육지를 관통할 때만 우회선으로 메운다
-          var seg = (U.distNm(a, b) >= 30 && R.lineHitsLand(a, b)) ? R.seaPath(a, b) : [a, b];
+          // 실측점은 그대로 잇되, 직선이 육지를 지나면 바다·강 물길을 따라 잇는다
+          var seg = R.trackPath(a, b);
           pts = pts.concat(seg.slice(1));
         }
         return pts;
       });
     }
+    // 출항 기록이 낡았는지: 출항 뒤 이틀 넘게 지났는데 평균 속력이 3노트도 안 되면, 그 사이 다른 항구에 들른 것으로 본다
+    vw.originStale = null;
+    if (oi && vw.origin && oi.ts && (oi.kind === 'st' || oi.kind === 'vf') && segFx.length && fix.t - oi.ts > 48 * 36e5 &&
+        U.distNm([fix.lat, fix.lon], [vw.origin.lat, vw.origin.lon]) > 20) {
+      var legNm = U.pathNm(vw.pastEst) + (vw.pastTrack.length > 1 ? U.pathNm(vw.pastTrack) : 0);
+      var legKn = legNm / ((fix.t - oi.ts) / 36e5);
+      if (legKn < E.ORIGIN_MIN_KN) {
+        vw.originStale = { text: oi.text, ts: oi.ts, kn: legKn };
+        vw.origin = null; vw.originTs = null; vw.originTsEst = false;
+        vw.originText = '출항지 확인 불가';
+        vw.pastEst = [];                                 // 들른 항구를 모르므로 옛 출항지에서 선을 긋지 않는다
+      }
+    }
     var sailed = (vw.pastEst.length > 1 ? U.pathNm(vw.pastEst) : 0) + (vw.pastTrack.length > 1 ? U.pathNm(vw.pastTrack) : 0) + (vw.dr ? vw.dr.advNm : 0);
-    vw.sailedNm = sailed;
-    vw.progress = (vw.remainNm != null && sailed + vw.remainNm > 0) ? Math.max(0, Math.min(1, sailed / (sailed + vw.remainNm))) : null;
+    vw.sailedNm = vw.originStale ? null : sailed;         // 출항지를 모르면 항해 거리도 비워 둔다
+    vw.progress = (!vw.originStale && vw.remainNm != null && sailed + vw.remainNm > 0) ? Math.max(0, Math.min(1, sailed / (sailed + vw.remainNm))) : null;
 
     // 운항 상태
     var berthDist = (vw.cur && vw.dest) ? U.distNm([vw.cur.lat, vw.cur.lon], [vw.dest.lat, vw.dest.lon]) : null;
