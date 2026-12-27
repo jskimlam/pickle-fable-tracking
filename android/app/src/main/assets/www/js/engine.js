@@ -170,6 +170,21 @@
       });
     }
 
+    // ③' Maritime Optima 공개 페이지 (직전 출항항: 다른 무료 소스가 놓치는 중국 항만 입출항 보충)
+    function doMo() {
+      var url = P.moUrl(v);
+      if (!url) { record('mo', 'Maritime Optima', { ok: false, error: 'noid' }); return Promise.resolve(); }
+      step('Maritime Optima', 'run');
+      return B.scrape({ url: url, script: P.dumpScript(2500, ''), timeoutMs: 20000 }).then(function (res) {
+        if (!res.ok) { record('mo', 'Maritime Optima', { ok: false, error: P.isChallenge(res.title, '') ? 'challenge' : res.error }); return; }
+        var d = P.parseMaritimeOptima(res.data, v, Date.now());
+        if (!d.ok) { record('mo', 'Maritime Optima', d); return; }
+        v.voyage = v.voyage || {};
+        if (d.fromText) v.voyage.moFrom = { text: d.fromText, ts: d.fromTs };
+        record('mo', 'Maritime Optima', { ok: true, info: d.fromText ? d.fromText + ' ' + U.fmtKst(d.fromTs) + ' 출항' : '출항 기록 없음(입항 중)' });
+      });
+    }
+
     // ④ 사용자 지정 소스 (설정에 등록한 순서대로)
     function doCustom() {
       var list = (S.get().settings.customSources || []).filter(function (c) { return c.url; });
@@ -217,7 +232,7 @@
       });
     }
 
-    return doResolve().then(doShiptrail).then(doWingo).then(doVf).then(doCustom).then(doPilot).then(function () {
+    return doResolve().then(doShiptrail).then(doWingo).then(doVf).then(doMo).then(doCustom).then(doPilot).then(function () {
       v.lastRefresh = now;
       routeCache = {};                                 // 위치가 바뀌었을 수 있으니 항로 캐시 비움
       S.save();
@@ -439,14 +454,21 @@
     var deps = [vo && vo.atdTs, vo && vo.stFrom && vo.stFrom.ts, depExtra].filter(function (x) { return x; });
     return deps.some(function (t) { return etaTs < t; });
   };
-  // 출항 항만과 그 근거. 우선순위: 사용자가 고른 값 > Shiptrail 출항 기록 > 항적의 정지 지점 > VesselFinder 직전 항만 > 예비값(이관값)
-  // → {port, kind:'user'|'st'|'track'|'vf'|'hint', ts, tsEst, text}
+  // 출항 항만과 그 근거. 우선순위: 사용자가 고른 값 > Maritime Optima(더 최근일 때) > Shiptrail 출항 기록 > 항적의 정지 지점 > VesselFinder 직전 항만 > 예비값(이관값)
+  // → {port, kind:'user'|'mo'|'st'|'track'|'vf'|'hint', ts, tsEst, text}
   E.originInfo = function (v) {
     var vo = v.voyage || {};
     var vfPort = R.matchPort(vo.lastPortText);
     if (v.originPortId && v.originUser) {
       var up = R.portById(v.originPortId);
       if (up) return { port: up, kind: 'user', ts: vfPort && vfPort.id === up.id ? vo.atdTs : null, tsEst: false, text: up.ko };
+    }
+    // Maritime Optima 의 출항 기록이 다른 소스보다 최근이면 그것이 이번 항차의 출항지다 (다른 소스가 중간 기항을 놓친 경우)
+    var mo = vo.moFrom, H12 = 12 * 36e5;
+    if (mo && mo.text && mo.ts && (!vo.atdTs || mo.ts > vo.atdTs + H12 || !vo.lastPortText) && (!vo.stFrom || !vo.stFrom.ts || mo.ts > vo.stFrom.ts + H12) &&
+        (!vo.trackOrigin || !vo.trackOrigin.depTs || mo.ts > vo.trackOrigin.depTs - H12)) {
+      var moPort = R.matchPort(mo.text);
+      return { port: moPort, kind: 'mo', ts: mo.ts, tsEst: false, text: (moPort && moPort.ko) || mo.text };
     }
     // Shiptrail 이 AIS 로 감지한 직전 출항항. 아래 두 경우는 지난 항차의 기록일 수 있어 쓰지 않는다:
     //  ① VesselFinder 의 출항 시각이 더 최근인 경우  ② Shiptrail 수신이 가장 최근 실측보다 12시간 넘게 오래된 경우(그 사이 다른 항차로 넘어갔을 수 있음)
@@ -479,6 +501,7 @@
     if (src === 'shiptrail') return 'Shiptrail';
     if (src === 'wingo-find' || src === 'find') return '선박 검색';
     if (src === 'vf') return 'VesselFinder';
+    if (src === 'mo') return 'Maritime Optima';
     if (src === 'manual') return '수동 입력';
     if (src === 'seed') return '피클 이관값';
     if (src && src.indexOf('c:') === 0) {
@@ -559,6 +582,10 @@
     for (var gi = fixes.length - 1; gi > 0; gi--) {    // 끝에서 거꾸로: 기록 공백이 길고 멀리 떨어졌으면 그 앞은 지난 항차/오래된 값
       if (fixes[gi].t - fixes[gi - 1].t > 12 * 36e5 && U.distNm([fixes[gi].lat, fixes[gi].lon], [fixes[gi - 1].lat, fixes[gi - 1].lon]) > 20) { segFx = fixes.slice(gi); break; }
     }
+    if (oi && oi.ts && (oi.kind === 'st' || oi.kind === 'mo')) { // 감지된 출항 시각보다 앞선 실측은 지난 항차 것이다
+      var after = segFx.filter(function (f) { return f.t >= oi.ts - 36e5; });
+      if (after.length) segFx = after;
+    }
     vw.pastGap = segFx.length < fixes.length;            // 오래된 실측을 선에서 뺐는지
     vw.segFixes = segFx;                                 // 지도에 점으로 찍을 실측 (오래된 값 제외)
     if (segFx.length) {
@@ -582,7 +609,7 @@
     }
     // 출항 기록이 낡았는지: 출항 뒤 이틀 넘게 지났는데 평균 속력이 3노트도 안 되면, 그 사이 다른 항구에 들른 것으로 본다
     vw.originStale = null;
-    if (oi && vw.origin && oi.ts && (oi.kind === 'st' || oi.kind === 'vf') && segFx.length && fix.t - oi.ts > 48 * 36e5 &&
+    if (oi && vw.origin && oi.ts && (oi.kind === 'st' || oi.kind === 'vf' || oi.kind === 'mo') && segFx.length && fix.t - oi.ts > 48 * 36e5 &&
         U.distNm([fix.lat, fix.lon], [vw.origin.lat, vw.origin.lon]) > 20) {
       var legNm = U.pathNm(vw.pastEst) + (vw.pastTrack.length > 1 ? U.pathNm(vw.pastTrack) : 0);
       var legKn = legNm / ((fix.t - oi.ts) / 36e5);

@@ -89,6 +89,7 @@
     var oi = vw.originInfo;
     var html = (vw.originText ? bold(vw.originText) + (vw.originTs ? ' (' + (vw.originTsEst ? '약 ' : '') + U.fmtKst(vw.originTs) + ' 출항)' : '') + ' → ' : '') + bold(vw.destText) + '.';
     if (oi && oi.kind === 'st') html += ' ' + tag('real') + ' 출항지는 Shiptrail 이 AIS 로 감지한 직전 출항 기록입니다.';
+    if (oi && oi.kind === 'mo') html += ' ' + tag('ext') + ' 출항지는 Maritime Optima 의 최근 출항 기록입니다.';
     if (oi && oi.kind === 'track') html += ' ' + tag('real') + ' 출항지는 항적에서 정박해 있던 자리로 판단했습니다' + (vo.lastPortText && R2(vo.lastPortText) !== oi.port.id ? ' (VesselFinder 직전 항만 기록 “' + U.esc(vo.lastPortText) + '”은 이 기항을 놓친 이전 기록).' : '.');
     if (vw.originDoubt) html += ' ⚠️ VesselFinder 직전 항만 기록(' + U.esc(vo.lastPortText) + ')이 목적지와 같아 오래된 기록으로 보고 출항지를 비워 뒀습니다. 선박 정보에서 직접 고를 수 있습니다.';
     if (vw.originStale) html += ' ⚠️ 직전 출항 기록(' + U.esc(vw.originStale.text) + ' ' + U.fmtKst(vw.originStale.ts) + ')은 그 뒤 평균 속력이 ' + U.num(vw.originStale.kn, 1) + '노트밖에 안 돼, 중간에 다른 항구를 들른 것으로 보고 쓰지 않았습니다. 선박 정보에서 직접 고를 수 있습니다.';

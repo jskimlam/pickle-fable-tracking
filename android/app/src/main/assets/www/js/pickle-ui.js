@@ -421,6 +421,7 @@
         else if (vw.laycan.level === 'early') s4 += '<div class="note-box note-cyan">ℹ️ 레이캔 시작보다 약 ' + Math.round(vw.laycan.hours) + '시간 일찍 도착할 전망이에요.</div>';
         else s4 += '<div class="note-box note-cyan">✅ 레이캔 안에 도착할 전망이에요' + (vw.laycan.hours != null ? ' (여유 약 ' + Math.round(vw.laycan.hours) + '시간)' : '') + '.</div>';
       }
+      if (oi && oi.kind === 'mo') s4 += '<span class="small-note">출항지는 Maritime Optima의 최근 출항 기록이에요.</span>';
       if (oi && oi.kind === 'track') s4 += '<span class="small-note">출항지는 항적에서 정박해 있던 자리로 판단했어요.</span>';
       if (oi && oi.kind === 'st') s4 += '<span class="small-note">출항지는 Shiptrail 출항 기록 기준이에요.</span>';
       if (vw.originStale) s4 += '<div class="note-box note-lilac">직전 출항 기록(' + U.esc(vw.originStale.text) + ' ' + U.fmtKst(vw.originStale.ts) + ')은 그 뒤 평균 ' + U.num(vw.originStale.kn, 1) + '노트밖에 안 돼서, 중간에 다른 항구를 들른 걸로 보고 쓰지 않았어요.</div>';
@@ -624,7 +625,7 @@
         (f.sog != null ? ' · ' + U.num(f.sog, 1) + '노트' : '') + (f.timeAssumed ? ' · 시각 추정' : '') + '</small></div>' +
         '<button class="mbtn tiny" data-delfix="' + f.t + '">삭제</button></div>';
     }).join('') || '<div class="modal-hint">기록된 실측 위치가 없어요.</div>';
-    var originAuto = '자동 (' + (vw.originText || '미확인') + ({ track: ', 항적 기준', st: ', Shiptrail 출항 기록', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')';
+    var originAuto = '자동 (' + (vw.originText || '미확인') + ({ mo: ', Maritime Optima 출항 기록', track: ', 항적 기준', st: ', Shiptrail 출항 기록', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')';
     var destAuto = '자동 (AIS 목적지: ' + ((v.voyage && v.voyage.destText) || '미확인') + ')';
 
     $('infoCard').innerHTML =

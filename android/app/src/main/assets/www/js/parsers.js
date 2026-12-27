@@ -433,6 +433,38 @@
     return key ? 'https://www.vesselfinder.com/vessels/details/' + encodeURIComponent(key) : null;
   };
 
+  /* ---------- Maritime Optima 공개 선박 페이지 (무료·로그인 불필요, 직전 출항항 확인용) ---------- */
+  // 중국 항만 입출항까지 잡아 준다. 정밀 위치는 공개하지 않으므로 출항 기록만 쓴다.
+  P.moUrl = function (v) {
+    if (!v.imo || !v.mmsi) return null;                 // 주소에 IMO 와 MMSI 가 모두 필요하다
+    return 'https://maritimeoptima.com/public/vessels/pages/imo:' + encodeURIComponent(v.imo) + '/mmsi:' + encodeURIComponent(v.mmsi) +
+      '/' + encodeURIComponent(String(v.name || 'UNKNOWN').trim().replace(/\s+/g, '_')) + '.html';
+  };
+
+  // → {ok, fromText, fromTs, posTs}   항해 중이 아니면(입항 중) fromText 는 빈 값
+  P.parseMaritimeOptima = function (dump, v, now) {
+    now = now || Date.now();
+    var text = String(dump && dump.text || '');
+    if (P.isChallenge(dump && dump.title, text)) return { ok: false, error: 'challenge' };
+    if (!/Last AIS update|Current voyage/i.test(text)) return { ok: false, error: 'layout' };
+    if (v && v.imo && text.indexOf(String(v.imo)) < 0) return { ok: false, error: 'layout' }; // 다른 배의 화면이면 쓰지 않는다
+    var out = { ok: true, fromText: '', fromTs: null, posTs: null };
+    var D = '(\\d{1,2})(?:st|nd|rd|th)?\\s+([A-Za-z]{3})[a-z]*(?:\\s+(\\d{4}))?,?\\s+(\\d{1,2}):(\\d{2})\\s*UTC'; // 27 Dec 2026, 01:34 UTC / 27th Dec 01:34 UTC
+    function ts(m, i) {
+      var mon = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[i + 1].toLowerCase()) / 3;
+      if (mon < 0 || mon % 1) return null;
+      var y = m[i + 2] ? +m[i + 2] : new Date(now).getUTCFullYear();
+      var t = Date.UTC(y, mon, +m[i], +m[i + 3], +m[i + 4]);
+      return !m[i + 2] && t > now + 864e5 ? Date.UTC(y - 1, mon, +m[i], +m[i + 3], +m[i + 4]) : t; // 연도가 없고 미래면 작년
+    }
+    var a = text.match(new RegExp('\\n\\s*Departed\\s*\\n\\s*([^\\d\\n][^\\n]*?)\\s*\\n\\s*' + D, 'i')) ||
+      text.match(new RegExp('\\b(?:left|departed from)\\s+([^\\n]{2,60}?)\\s+on\\s+' + D, 'i'));
+    if (a) { out.fromTs = ts(a, 2); if (out.fromTs && out.fromTs <= now + 36e5) out.fromText = a[1].trim(); else out.fromTs = null; }
+    var u = text.match(new RegExp('Last AIS update(?:\\s+received)?\\s+' + D, 'i'));
+    if (u) out.posTs = ts(u, 1);
+    return out;
+  };
+
   P.parseVesselFinder = function (dump, now) {
     now = now || Date.now();
     var text = String(dump && dump.text || '');
